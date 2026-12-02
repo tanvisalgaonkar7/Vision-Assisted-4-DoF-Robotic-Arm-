@@ -1,30 +1,49 @@
 import cv2
+import numpy as np
+import serial
+import time
 
-# Change the number from 0 to 1 (or 2 if 1 doesn't work)
-# This tells OpenCV to skip the laptop camera and use the USB one
-cap = cv2.VideoCapture(1, cv2.CAP_DSHOW) 
+# Use the COM port from your photo
+try:
+    ser = serial.Serial('COM5', 9600, timeout=0.1) # Fast timeout for better FPS
+    time.sleep(2)
+    print("✅ High-Speed Mode Active.")
+except:
+    print("❌ Port Busy. Close Serial Monitor!")
 
-if not cap.isOpened():
-    print("❌ Camera 1 not found. Trying Camera 2...")
-    cap = cv2.VideoCapture(2, cv2.CAP_DSHOW)
+cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 
-if not cap.isOpened():
-    print("❌ Error: No external camera detected. Check the USB connection.")
-else:
-    print("✅ External Camera is LIVE! Press 'q' to close.")
+color_ranges = {
+    'RED': ([0, 120, 70], [10, 255, 255], 'R'),
+    'GREEN': ([36, 100, 100], [89, 255, 255], 'G'),
+    'BLUE': ([90, 50, 50], [130, 255, 255], 'B')
+}
+
+while True:
+    ret, frame = cap.read()
+    if not ret: break
+
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
+    for name, (low, high, cmd) in color_ranges.items():
+        mask = cv2.inRange(hsv, np.array(low), np.array(high))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
-        cv2.imshow('External USB Camera Feed', frame)
+        for cnt in contours:
+            if cv2.contourArea(cnt) > 8000: # Increased area to avoid accidental triggers
+                print(f"🚀 Triggering {name} sequence!")
+                ser.write(cmd.encode())
+                
+                # Wait for fast cycle to finish
+                while True:
+                    line = ser.readline().decode('utf-8').strip()
+                    if "Cycle Complete" in line:
+                        break
+                break
 
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
+    cv2.imshow('Fast Robot Vision', frame)
+    if cv2.waitKey(1) & 0xFF == ord('q'): break
 
 cap.release()
 cv2.destroyAllWindows()
-# Fix for Jupyter window hanging
-for i in range(5):
-    cv2.waitKey(1)
+ser.close()
